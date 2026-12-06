@@ -3,6 +3,7 @@ const router = express.Router();
 const Transaction = require('../models/Transaction');
 const Equipment = require('../models/Equipment');
 const { authMiddleware } = require('../middleware/authMiddleware');
+const crypto = require('crypto');
 
 router.use(authMiddleware);
 
@@ -12,7 +13,6 @@ async function safeStockUpdate(equipmentId, changeQty) {
   if (!equipment) return null;
 
   let newAvailable = equipment.available_quantity + changeQty;
-  // Prevent corruption: available can never exceed total or be negative
   newAvailable = Math.max(0, Math.min(newAvailable, equipment.total_quantity));
 
   if (equipment.available_quantity !== newAvailable) {
@@ -49,6 +49,18 @@ router.get('/requests/pending', async (req, res) => {
   }
 });
 
+// GET transactions by batch ID
+router.get('/batch/:batchId', async (req, res) => {
+  try {
+    const transactions = await Transaction.find({ batch_id: req.params.batchId })
+      .populate('user_id', 'first_name last_name')
+      .populate('equipment_id', 'name');
+    res.json({ success: true, data: transactions });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // POST check and update overdue transactions
 router.post('/check-overdue', async (req, res) => {
   try {
@@ -57,7 +69,6 @@ router.post('/check-overdue', async (req, res) => {
     const BASE_PENALTY = 50;
     const PENALTY_PER_DAY = 50;
 
-    // Find all borrowed items that are past expected return date
     const overdueTransactions = await Transaction.find({
       status: 'Borrowed',
       expected_return_date: { $exists: true, $ne: null, $lt: now }
@@ -68,7 +79,6 @@ router.post('/check-overdue', async (req, res) => {
     let penaltyCount = 0;
 
     for (const txn of overdueTransactions) {
-      // Update status to Overdue
       txn.status = 'Overdue';
       await txn.save();
       updatedCount++;
@@ -76,12 +86,10 @@ router.post('/check-overdue', async (req, res) => {
       const user = txn.user_id;
       const userName = user ? `${user.first_name} ${user.last_name}` : 'Unknown';
 
-      // Calculate days overdue
       const msPerDay = 24 * 60 * 60 * 1000;
       const daysOverdue = Math.floor((now - new Date(txn.expected_return_date)) / msPerDay) + 1;
       const amountDue = BASE_PENALTY + (PENALTY_PER_DAY * (daysOverdue - 1));
 
-      // Check if penalty already exists
       const existing = await Penalty.findOne({
         transaction_id: txn._id,
         reason: 'Late return',
@@ -101,7 +109,6 @@ router.post('/check-overdue', async (req, res) => {
         });
         penaltyCount++;
       } else if (existing.amount_due !== amountDue) {
-        // Update penalty amount if more days have passed
         existing.amount_due = amountDue;
         await existing.save();
       }
@@ -127,7 +134,6 @@ router.post('/sync-stock', async (req, res) => {
     for (const equipment of allEquipment) {
       const equipIdStr = equipment._id.toString();
 
-      // Fetch all active transactions and filter manually (handles string vs ObjectId mismatch)
       const activeTxns = await Transaction.find({
         status: { $in: ['Borrowed', 'Overdue'] }
       });
@@ -163,43 +169,123 @@ router.post('/sync-stock', async (req, res) => {
   }
 });
 
-// POST create borrowing request
+// POST create borrowing request (supports single or multiple items)
 router.post('/', async (req, res) => {
   try {
     console.log('=== POST /transactions ===');
-    console.log('Raw body:', req.body);
+    console.log('Raw body:', JSON.stringify(req.body, null, 2));
 
-    // Ensure quantity is a proper number
-    const qty = parseInt(req.body.quantity) || 0;
-    console.log('Parsed qty:', qty);
+    const items = req.body.items;
+    const isMultiItem = Array.isArray(items) && items.length > 0;
 
-    // Find equipment to check availability
-    const equipment = await Equipment.findById(req.body.equipment_id);
-    console.log('Equipment found:', equipment?.name, '| Available before:', equipment?.available_quantity);
+    if (isMultiItem) {
+      // ===================== MULTI-ITEM BORROWING =====================
+      const batchId = 'BATCH-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+      const createdTransactions = [];
+      const errors = [];
 
-    if (!equipment) {
-      return res.status(404).json({ success: false, message: 'Equipment not found' });
-    }
-    if (equipment.available_quantity < qty) {
-      return res.status(400).json({
-        success: false,
-        message: `Only ${equipment.available_quantity} item(s) available. Cannot borrow ${qty}.`
+      // Validate all items first before creating any transactions
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const qty = parseInt(item.quantity) || 0;
+
+        console.log(`Validating item ${i + 1}:`, { equipment_id: item.equipment_id, equipment_name: item.equipment_name, quantity: qty, borrow_condition: item.borrow_condition });
+
+        if (!item.equipment_id) {
+          errors.push(`Item #${i + 1}: Equipment ID is missing.`);
+          continue;
+        }
+
+        const equipment = await Equipment.findById(item.equipment_id);
+
+        if (!equipment) {
+          errors.push(`Item #${i + 1}: Equipment "${item.equipment_name || item.equipment_id}" not found in database.`);
+          console.log(`ERROR: Equipment not found for ID: ${item.equipment_id}`);
+          continue;
+        }
+        if (equipment.available_quantity < qty) {
+          errors.push(`Item #${i + 1}: Only ${equipment.available_quantity} item(s) available for "${equipment.name}". Cannot borrow ${qty}.`);
+        }
+      }
+
+      if (errors.length > 0) {
+        console.log('Validation errors:', errors);
+        return res.status(400).json({ success: false, message: errors.join(' \n ') });
+      }
+
+      // Create a transaction for each item
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const qty = parseInt(item.quantity) || 0;
+
+        const transactionData = {
+          batch_id: batchId,
+          user_id: req.body.user_id,
+          equipment_id: item.equipment_id,
+          borrower_name: req.body.borrower_name,
+          borrower_id_number: req.body.borrower_id_number,
+          equipment_name: item.equipment_name,
+          quantity: qty,
+          purpose: req.body.purpose,
+          checkout_date: req.body.checkout_date,
+          expected_return_date: req.body.expected_return_date,
+          borrow_condition: item.borrow_condition || 'Good',
+          notes: req.body.notes || '',
+          status: 'Borrowed',
+          processed_by: req.user.userId
+        };
+
+        console.log(`Creating transaction ${i + 1}:`, transactionData);
+
+        const transaction = new Transaction(transactionData);
+        await transaction.save();
+        createdTransactions.push(transaction);
+
+        if (qty > 0) {
+          await safeStockUpdate(item.equipment_id, -qty);
+        }
+      }
+
+      console.log(`Multi-item borrowing created: ${createdTransactions.length} transactions with batch ${batchId}`);
+      console.log('=== POST complete ===');
+
+      return res.status(201).json({
+        success: true,
+        data: {
+          batch_id: batchId,
+          transactions: createdTransactions
+        }
       });
+    } else {
+      // ===================== SINGLE ITEM BORROWING (original) =====================
+      const qty = parseInt(req.body.quantity) || 0;
+      console.log('Parsed qty:', qty);
+
+      const equipment = await Equipment.findById(req.body.equipment_id);
+      console.log('Equipment found:', equipment?.name, '| Available before:', equipment?.available_quantity);
+
+      if (!equipment) {
+        return res.status(404).json({ success: false, message: 'Equipment not found' });
+      }
+      if (equipment.available_quantity < qty) {
+        return res.status(400).json({
+          success: false,
+          message: `Only ${equipment.available_quantity} item(s) available. Cannot borrow ${qty}.`
+        });
+      }
+
+      const transactionData = { ...req.body, quantity: qty, borrow_condition: req.body.borrow_condition || 'Good', processed_by: req.user.userId };
+      const transaction = new Transaction(transactionData);
+      await transaction.save();
+      console.log('Transaction saved with quantity:', transaction.quantity);
+
+      if (req.body.status === 'Borrowed' && qty > 0) {
+        await safeStockUpdate(req.body.equipment_id, -qty);
+      }
+
+      console.log('=== POST complete ===');
+      res.status(201).json({ success: true, data: transaction });
     }
-
-    // Save transaction with parsed quantity
-    const transactionData = { ...req.body, quantity: qty, processed_by: req.user.userId };
-    const transaction = new Transaction(transactionData);
-    await transaction.save();
-    console.log('Transaction saved with quantity:', transaction.quantity);
-
-    // Decrease stock safely
-    if (req.body.status === 'Borrowed' && qty > 0) {
-      await safeStockUpdate(req.body.equipment_id, -qty);
-    }
-
-    console.log('=== POST complete ===');
-    res.status(201).json({ success: true, data: transaction });
   } catch (err) {
     console.error('POST /transactions ERROR:', err);
     res.status(400).json({ success: false, message: err.message });
@@ -232,7 +318,6 @@ router.put('/:id', async (req, res) => {
 
     const transaction = await Transaction.findByIdAndUpdate(req.params.id, updateData, { new: true });
 
-    // If status changed TO "Returned" (from Borrowed OR Overdue), restore stock
     const wasReturned = oldStatus === 'Borrowed' || oldStatus === 'Overdue';
     if (newStatus === 'Returned' && wasReturned) {
       console.log('Restoring stock for returned item...');

@@ -7,6 +7,394 @@
   <title>Equipment Management - School Inventory System</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.css">
   <link rel="stylesheet" href="style.css">
+  <style>
+    /* Multi-item borrowing styles - FIXED ALIGNMENT */
+    .borrow-item-row {
+      display: grid;
+      grid-template-columns: 1fr 100px 140px 40px;
+      gap: 10px;
+      align-items: start;
+      padding: 12px;
+      background: #f8fafc;
+      border: 1px solid #e4ebf4;
+      border-radius: 10px;
+      margin-bottom: 10px;
+    }
+
+    .borrow-item-row>div {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      min-height: 78px;
+    }
+
+    .borrow-item-row>div:last-child {
+      justify-content: center;
+      min-height: 78px;
+    }
+
+
+
+
+
+    .borrow-item-row .remove-item-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffeaed;
+      color: #c13d50;
+      border: 1px solid #f8d3d9;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: all 0.2s;
+      margin-top: 22px;
+    }
+
+    .borrow-item-row .remove-item-btn:hover {
+      background: #c13d50;
+      color: #fff;
+    }
+
+    .borrow-item-row .remove-item-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Searchable Equipment Dropdown */
+    .equipment-search-wrapper {
+      position: relative;
+      width: 100%;
+    }
+
+    .equipment-search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .equipment-search-input {
+      width: 100%;
+      min-height: 43px;
+      padding: 10px 13px 10px 36px;
+      color: #233650;
+      background: #f9fbfe;
+      border: 1px solid #dce5f0;
+      border-radius: 10px;
+      outline: none;
+      font: 400 13px "Poppins", "Segoe UI", sans-serif;
+      transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+      box-sizing: border-box;
+    }
+
+    .equipment-search-input:focus {
+      background: #fff;
+      border-color: #4a9bfa;
+      box-shadow: 0 0 0 3px rgba(54, 152, 255, .13);
+    }
+
+    .equipment-dropdown {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      max-height: 220px;
+      overflow-y: auto;
+      background: #fff;
+      border: 1px solid #dce5f0;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .1);
+      z-index: 100;
+      margin-top: 4px;
+    }
+
+    .equipment-dropdown-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid #f0f4f9;
+      transition: background .15s ease;
+    }
+
+    .equipment-dropdown-item:last-child {
+      border-bottom: none;
+    }
+
+    .equipment-dropdown-item:hover {
+      background: #f0f7ff;
+    }
+
+    .equipment-dropdown-item-disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      background: #f8fafc;
+    }
+
+    .equipment-dropdown-item-disabled:hover {
+      background: #f8fafc;
+    }
+
+    .equipment-dropdown-name {
+      font-size: 13px;
+      color: #233650;
+      font-weight: 500;
+    }
+
+    .equipment-dropdown-available {
+      font-size: 11px;
+      color: #13845b;
+      font-weight: 600;
+      background: #e5f7ef;
+      padding: 2px 8px;
+      border-radius: 8px;
+    }
+
+    .equipment-dropdown-available.out-of-stock {
+      color: #c13d50;
+      background: #ffeaed;
+    }
+
+
+
+
+    .borrow-item-row>div {
+      min-height: auto;
+    }
+
+    .borrow-item-row>div:last-child {
+      min-height: auto;
+    }
+
+    .borrow-item-row .remove-item-btn {
+      margin-top: 0;
+      width: 100%;
+    }
+
+
+    .borrow-item-row .item-number {
+      font-size: 11px;
+      font-weight: 600;
+      color: #1765df;
+      margin-bottom: 6px;
+    }
+
+    .borrow-item-row select,
+    .borrow-item-row input[type="number"] {
+      width: 100%;
+      margin: 0;
+    }
+
+    .borrow-item-row .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #40536d;
+      margin-bottom: 7px;
+    }
+
+    .borrow-item-row .remove-item-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffeaed;
+      color: #c13d50;
+      border: 1px solid #f8d3d9;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: all 0.2s;
+      margin-bottom: 1px;
+    }
+
+    .borrow-item-row .remove-item-btn:hover {
+      background: #c13d50;
+      color: #fff;
+    }
+
+    .borrow-item-row .remove-item-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Searchable Equipment Dropdown */
+    .equipment-search-wrapper {
+      position: relative;
+      width: 100%;
+    }
+
+    .equipment-search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .equipment-search-input {
+      width: 100%;
+      min-height: 43px;
+      padding: 10px 13px 10px 36px;
+      color: #233650;
+      background: #f9fbfe;
+      border: 1px solid #dce5f0;
+      border-radius: 10px;
+      outline: none;
+      font: 400 13px "Poppins", "Segoe UI", sans-serif;
+      transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+      box-sizing: border-box;
+    }
+
+    .equipment-search-input:focus {
+      background: #fff;
+      border-color: #4a9bfa;
+      box-shadow: 0 0 0 3px rgba(54, 152, 255, .13);
+    }
+
+    .equipment-dropdown {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      max-height: 220px;
+      overflow-y: auto;
+      background: #fff;
+      border: 1px solid #dce5f0;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .1);
+      z-index: 100;
+      margin-top: 4px;
+    }
+
+    .equipment-dropdown-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid #f0f4f9;
+      transition: background .15s ease;
+    }
+
+    .equipment-dropdown-item:last-child {
+      border-bottom: none;
+    }
+
+    .equipment-dropdown-item:hover {
+      background: #f0f7ff;
+    }
+
+    .equipment-dropdown-item-disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      background: #f8fafc;
+    }
+
+    .equipment-dropdown-item-disabled:hover {
+      background: #f8fafc;
+    }
+
+    .equipment-dropdown-name {
+      font-size: 13px;
+      color: #233650;
+      font-weight: 500;
+    }
+
+    .equipment-dropdown-available {
+      font-size: 11px;
+      color: #13845b;
+      font-weight: 600;
+      background: #e5f7ef;
+      padding: 2px 8px;
+      border-radius: 8px;
+    }
+
+    .equipment-dropdown-available.out-of-stock {
+      color: #c13d50;
+      background: #ffeaed;
+    }
+
+    .add-item-btn {
+      width: 100%;
+      padding: 10px;
+      background: #e8f4fd;
+      color: #1765df;
+      border: 1px dashed #1765df;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.2s;
+      margin-bottom: 10px;
+    }
+
+    .add-item-btn:hover {
+      background: #d0e8fa;
+    }
+
+    .borrow-items-container {
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .borrow-items-container::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .borrow-items-container::-webkit-scrollbar-track {
+      background: #f1f1f1;
+      border-radius: 3px;
+    }
+
+    .borrow-items-container::-webkit-scrollbar-thumb {
+      background: #c1c1c1;
+      border-radius: 3px;
+    }
+
+    .available-hint {
+      font-size: 11px;
+      color: #718096;
+      margin-top: 4px;
+    }
+
+    .receipt-item-list {
+      margin: 10px 0;
+    }
+
+    .receipt-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid #eef2f7;
+      font-size: 12px;
+    }
+
+    .receipt-item:last-child {
+      border-bottom: none;
+    }
+
+    /* Responsive: stack columns on very small screens */
+    @media (max-width: 600px) {
+      .borrow-item-row {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+    }
+  </style>
 </head>
 
 <body>
@@ -43,6 +431,7 @@
           <div class="toolbar glass">
             <input type="search" id="equipment-search" placeholder="🔍 Search equipment..." oninput="renderEquipment()">
             <select id="equipment-category-filter" onchange="renderEquipment()"></select>
+            <select id="equipment-location-filter" onchange="renderEquipment()"></select>
             <select id="equipment-view-filter" onchange="renderEquipment()">
               <option value="all">Show All</option>
               <option value="available">Available Only</option>
@@ -144,7 +533,7 @@
     </div>
   </div>
 
-  <!-- Borrow Form Modal -->
+  <!-- ==================== MULTI-ITEM BORROW FORM MODAL ==================== -->
   <div id="borrow-form-modal" class="modal-overlay hidden" onclick="closeModalOnBackdrop(event, 'borrow-form-modal')">
     <div class="modal-box glass modal-wide">
       <div class="modal-header">
@@ -152,7 +541,6 @@
         <button type="button" class="close-button" onclick="closeModal('borrow-form-modal')">✖</button>
       </div>
       <form id="borrow-form" class="form-grid" onsubmit="submitBorrowRequest(event)">
-        <input type="hidden" id="borrow-equipment-id">
         <input type="hidden" id="borrow-user-id">
 
         <!-- Select Borrower -->
@@ -177,12 +565,13 @@
         <div><label>Contact Number</label><input type="text" id="borrow-contact" readonly style="background:#eef2f7">
         </div>
 
-        <!-- Equipment info -->
-        <div><label for="borrow-equipment-name">Equipment Name</label><input type="text" id="borrow-equipment-name"
-            readonly style="background:#eef2f7"></div>
-        <div><label for="borrow-quantity">Quantity to Borrow *</label><input type="number" id="borrow-quantity" min="1"
-            value="1" required>
-          <small id="borrow-available-hint" class="hint-text"></small>
+        <!-- ==================== MULTI-ITEM SECTION ==================== -->
+        <div class="full-width">
+          <label>Equipment Items to Borrow *</label>
+          <div class="borrow-items-container" id="borrow-items-container">
+            <!-- Item rows will be dynamically added here -->
+          </div>
+          <button type="button" class="add-item-btn" onclick="addBorrowItemRow()">+ Add Another Item</button>
         </div>
 
         <!-- Purpose (only field operator needs to fill) -->
@@ -227,6 +616,7 @@
       </div>
     </div>
   </div>
+
   <!-- Change Password Modal -->
   <div id="change-password-modal" class="modal-overlay hidden"
     onclick="closeModalOnBackdrop(event, 'change-password-modal')">
@@ -237,8 +627,6 @@
       </div>
       <form id="change-password-form" class="form-grid" onsubmit="changePassword(event)"
         style="grid-template-columns:1fr">
-
-        <!-- Current Password -->
         <div>
           <label for="current-password">Current Password *</label>
           <div class="password-wrapper">
@@ -258,8 +646,6 @@
             </button>
           </div>
         </div>
-
-        <!-- New Password -->
         <div>
           <label for="new-password">New Password *</label>
           <div class="password-wrapper">
@@ -280,8 +666,6 @@
           </div>
           <small class="hint-text">Minimum 6 characters</small>
         </div>
-
-        <!-- Confirm New Password -->
         <div>
           <label for="confirm-password">Confirm New Password *</label>
           <div class="password-wrapper">
@@ -301,7 +685,6 @@
             </button>
           </div>
         </div>
-
         <div class="modal-actions" style="margin-top:10px">
           <button type="button" class="btn" onclick="closeModal('change-password-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Update Password</button>

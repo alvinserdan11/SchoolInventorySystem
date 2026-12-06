@@ -42,7 +42,8 @@
       <div class="content">
         <section id="page-history" class="page">
           <div class="toolbar glass">
-            <input type="search" id="history-search" placeholder="🔍 Search history..." oninput="renderHistory()">
+            <input type="search" id="history-search"
+              placeholder="🔍 Search by borrower, equipment, or date (e.g. Dec 1)..." oninput="renderHistory()">
             <select id="history-status-filter" onchange="renderHistory()">
               <option value="all">All Statuses</option>
               <option value="Borrowed">Borrowed</option>
@@ -50,6 +51,7 @@
               <option value="Overdue">Overdue</option>
             </select>
           </div>
+
           <section class="panel glass">
             <div class="table-wrap">
               <table>

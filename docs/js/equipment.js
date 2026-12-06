@@ -1,5 +1,5 @@
 // ============================================
-// EQUIPMENT.JS - Equipment management and borrowing
+// EQUIPMENT.JS - Equipment management and multi-item borrowing
 // ============================================
 
 let allEquipment = [];
@@ -7,6 +7,7 @@ let allCategories = [];
 let allBorrowers = [];
 let equipmentToDelete = null;
 let lastReceiptData = null;
+let borrowItemCount = 0;
 
 const STORAGE_LOCATIONS = [
   'Main Storage',
@@ -52,13 +53,11 @@ function loadLocationFilter() {
   const locationFilter = document.getElementById('equipment-location-filter');
   const locationSelect = document.getElementById('equipment-location');
 
-  // Populate filter dropdown in toolbar
   if (locationFilter) {
     locationFilter.innerHTML = '<option value="all">All Locations</option>' +
       STORAGE_LOCATIONS.map(loc => `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`).join('');
   }
 
-  // Populate form dropdown (backup in case HTML doesn't have options)
   if (locationSelect && locationSelect.options.length <= 1) {
     locationSelect.innerHTML = '<option value="">-- Select Location --</option>' +
       STORAGE_LOCATIONS.map(loc => `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`).join('');
@@ -71,6 +70,7 @@ async function loadEquipment() {
     const data = await res.json();
     if (data.success) {
       allEquipment = data.data;
+      console.log('Equipment loaded:', allEquipment.length, 'items');
       renderEquipment();
     }
   } catch (err) {
@@ -102,9 +102,9 @@ function renderEquipment() {
       const availabilityText = isOutOfStock ? 'Out of Stock' : `${item.available_quantity}/${item.total_quantity} Available`;
       const borrowBtn = isOutOfStock
         ? `<button class="btn btn-small" style="flex:1;background:#ffeaed;color:#c13d50;border-color:#f8d3d9;cursor:not-allowed" disabled>Out of Stock</button>`
-        : `<button class="btn btn-primary btn-small" style="flex:1" onclick="event.stopPropagation();openBorrowForm('${escapeHtml(item._id)}')">Borrow</button>`;
+        : `<button class="btn btn-primary btn-small" style="flex:1" onclick="event.stopPropagation();openBorrowForm('${escapeHtml(String(item._id))}')">Borrow</button>`;
       return `
-      <div class="equipment-card" onclick="viewEquipmentDetails('${escapeHtml(item._id)}')">
+      <div class="equipment-card" onclick="viewEquipmentDetails('${escapeHtml(String(item._id))}')">
         <img src="${escapeHtml(item.image_url) || 'download.png'}" alt="${escapeHtml(item.name)}" onerror="this.src='download.png'">
         <h4 style="text-align:center;margin:10px 0 5px;">${escapeHtml(item.name)}</h4>
         <p style="text-align:center;color:#718096;font-size:13px;margin:0 0 10px;">${escapeHtml(item.storage_location) || 'No location'}</p>
@@ -114,7 +114,7 @@ function renderEquipment() {
         <div style="display:flex;gap:8px;margin-top:10px">
           ${borrowBtn}
           ${isAdmin() ? `<button class="btn btn-small" style="color:#c13d50;background:#ffeaed;border-color:#f8d3d9"
-            onclick="event.stopPropagation();openDeleteModal('${escapeHtml(item._id)}', '${escapeHtml(item.name)}')">🗑️</button>` : ''}
+            onclick="event.stopPropagation();openDeleteModal('${escapeHtml(String(item._id))}', '${escapeHtml(item.name)}')">🗑️</button>` : ''}
         </div>
       </div>
     `}).join('');
@@ -219,11 +219,10 @@ function viewEquipmentDetails(id) {
       <p><strong>Serial Number:</strong> ${escapeHtml(item.serial_number) || 'N/A'}</p>
       <p><strong>Specifications:</strong> ${escapeHtml(item.specifications) || 'N/A'}</p>
       <p><strong>Location:</strong> ${escapeHtml(item.storage_location) || 'N/A'}</p>
-      <p><strong>Condition:</strong> ${escapeHtml(item.condition_status)}</p>
       <p><strong>Status:</strong> ${escapeHtml(item.operational_status) || 'N/A'}</p>
       <p><strong>Available:</strong> ${item.available_quantity}/${item.total_quantity}</p>
       ${isAdmin() ? `<div style="margin-top:20px;display:flex;gap:10px">
-        <button class="btn btn-primary" style="flex:1" onclick="closeModal('equipment-details-modal');editEquipment('${escapeHtml(item._id)}')">✏️ Edit Equipment</button>
+        <button class="btn btn-primary" style="flex:1" onclick="closeModal('equipment-details-modal');editEquipment('${escapeHtml(String(item._id))}')">✏️ Edit Equipment</button>
       </div>` : ''}
     `;
     openModal('equipment-details-modal');
@@ -245,7 +244,7 @@ function editEquipment(id) {
 }
 
 // ============================================
-// BORROWING FORM
+// MULTI-ITEM BORROWING FORM
 // ============================================
 
 async function loadBorrowers() {
@@ -266,20 +265,21 @@ async function loadBorrowers() {
   }
 }
 
-async function openBorrowForm(equipmentId) {
-  const item = allEquipment.find(e => e._id === equipmentId);
-  if (!item) return;
+async function openBorrowForm(initialEquipmentId) {
+  console.log('Opening borrow form for equipment ID:', initialEquipmentId);
 
   if (allBorrowers.length === 0) {
     await loadBorrowers();
   }
 
+  // Populate borrower dropdown
   const select = document.getElementById('borrower-select');
   if (select) {
     select.innerHTML = '<option value="">-- Choose a borrower --</option>' +
       allBorrowers.map(u => `<option value="${escapeHtml(u._id)}">${escapeHtml(u.first_name)} ${u.middle_name ? escapeHtml(u.middle_name) + ' ' : ''}${escapeHtml(u.last_name)} (${escapeHtml(u.student_id_number)})</option>`).join('');
   }
 
+  // Clear borrower info
   document.getElementById('borrow-name').value = '';
   document.getElementById('borrow-idnumber').value = '';
   document.getElementById('borrow-type').value = '';
@@ -288,19 +288,153 @@ async function openBorrowForm(equipmentId) {
   document.getElementById('borrow-contact').value = '';
   document.getElementById('borrow-user-id').value = '';
 
-  document.getElementById('borrow-equipment-id').value = equipmentId;
-  document.getElementById('borrow-equipment-name').value = item.name;
+  // Set dates
   document.getElementById('borrow-date').value = new Date().toISOString().split('T')[0];
-
   const returnDate = new Date();
   returnDate.setDate(returnDate.getDate() + 3);
   document.getElementById('borrow-return-date').value = returnDate.toISOString().split('T')[0];
 
-  document.getElementById('borrow-available-hint').textContent = `Available: ${item.available_quantity}`;
+  // Clear purpose and notes
   document.getElementById('borrow-purpose').value = '';
   document.getElementById('borrow-notes').value = '';
 
+  // Initialize multi-item rows
+  borrowItemCount = 0;
+  const container = document.getElementById('borrow-items-container');
+  container.innerHTML = '';
+
+  // Add first item row (pre-filled with clicked equipment if provided)
+  addBorrowItemRow(initialEquipmentId);
+
   openModal('borrow-form-modal');
+}
+
+function addBorrowItemRow(preSelectedEquipmentId) {
+  borrowItemCount++;
+  const container = document.getElementById('borrow-items-container');
+  const rowId = `borrow-item-row-${borrowItemCount}`;
+
+  console.log('Adding borrow item row. preSelectedEquipmentId:', preSelectedEquipmentId);
+
+  // Build equipment options
+  let equipmentOptions = '<option value="">-- Select Equipment --</option>';
+  allEquipment.forEach(item => {
+    const itemId = String(item._id);
+    const selected = preSelectedEquipmentId && itemId === String(preSelectedEquipmentId) ? 'selected' : '';
+    const disabled = item.available_quantity <= 0 ? 'disabled' : '';
+    const availableText = item.available_quantity <= 0 ? ' (Out of Stock)' : ` (${item.available_quantity} available)`;
+    equipmentOptions += `<option value="${escapeHtml(itemId)}" data-available="${item.available_quantity}" data-name="${escapeHtml(item.name)}" ${selected} ${disabled}>${escapeHtml(item.name)}${availableText}</option>`;
+  });
+
+  const rowHtml = `
+    <div class="borrow-item-row" id="${rowId}" data-row-id="${borrowItemCount}">
+      <!-- Equipment Select -->
+      <div>
+        <div class="item-number">Item #${borrowItemCount}</div>
+        <select id="borrow-equipment-${borrowItemCount}" onchange="updateAvailableHint(${borrowItemCount})" required>
+          ${equipmentOptions}
+        </select>
+        <div class="available-hint" id="borrow-available-hint-${borrowItemCount}"></div>
+      </div>
+      <!-- Quantity -->
+      <div>
+        <label class="field-label">Quantity *</label>
+        <input type="number" id="borrow-quantity-${borrowItemCount}" min="1" value="1" required onchange="validateQuantity(${borrowItemCount})">
+      </div>
+      <!-- Condition -->
+      <div>
+        <label class="field-label">Condition *</label>
+        <select id="borrow-condition-${borrowItemCount}" required>
+          <option value="Good" selected>Good</option>
+          <option value="Fair">Fair</option>
+          <option value="Needs Repair">Needs Repair</option>
+        </select>
+      </div>
+      <!-- Remove Button -->
+      <div>
+        <button type="button" class="remove-item-btn" id="remove-btn-${borrowItemCount}" onclick="removeBorrowItemRow('${rowId}')" title="Remove item">✕</button>
+      </div>
+    </div>
+  `;
+
+  container.insertAdjacentHTML('beforeend', rowHtml);
+
+  // Update available hint for pre-selected item
+  if (preSelectedEquipmentId) {
+    updateAvailableHint(borrowItemCount);
+  }
+
+  // Update remove button visibility (minimum 1 item)
+  updateRemoveButtonVisibility();
+}
+
+function removeBorrowItemRow(rowId) {
+  const row = document.getElementById(rowId);
+  if (row) {
+    row.remove();
+  }
+  updateRemoveButtonVisibility();
+  renumberItems();
+}
+
+function updateRemoveButtonVisibility() {
+  const rows = document.querySelectorAll('.borrow-item-row');
+  rows.forEach(row => {
+    const rowId = row.getAttribute('data-row-id');
+    const btn = document.getElementById(`remove-btn-${rowId}`);
+    if (btn) {
+      btn.disabled = rows.length <= 1;
+      btn.style.opacity = rows.length <= 1 ? '0.4' : '1';
+      btn.style.cursor = rows.length <= 1 ? 'not-allowed' : 'pointer';
+    }
+  });
+}
+
+function renumberItems() {
+  const rows = document.querySelectorAll('.borrow-item-row');
+  rows.forEach((row, index) => {
+    const numEl = row.querySelector('.item-number');
+    if (numEl) {
+      numEl.textContent = `Item #${index + 1}`;
+    }
+  });
+}
+
+function updateAvailableHint(rowNum) {
+  const select = document.getElementById(`borrow-equipment-${rowNum}`);
+  const hint = document.getElementById(`borrow-available-hint-${rowNum}`);
+  if (!select || !hint) return;
+
+  const selectedOption = select.options[select.selectedIndex];
+  if (selectedOption && selectedOption.value) {
+    const available = selectedOption.getAttribute('data-available');
+    hint.textContent = `Available: ${available}`;
+    hint.style.color = parseInt(available) > 0 ? '#13845b' : '#c13d50';
+  } else {
+    hint.textContent = '';
+  }
+}
+
+function validateQuantity(rowNum) {
+  const hiddenInput = document.getElementById(`borrow-equipment-${rowNum}`);
+  const qtyInput = document.getElementById(`borrow-quantity-${rowNum}`);
+  if (!hiddenInput || !qtyInput) return;
+
+  const selectedId = hiddenInput.value;
+  if (selectedId) {
+    const selectedItem = allEquipment.find(e => String(e._id) === selectedId);
+    if (selectedItem) {
+      const available = selectedItem.available_quantity || 0;
+      const qty = parseInt(qtyInput.value) || 0;
+      if (qty > available) {
+        qtyInput.value = Math.max(1, available);
+        showToast(`Quantity adjusted to maximum available (${available})`, 'error');
+      }
+      if (qty < 1) {
+        qtyInput.value = 1;
+      }
+    }
+  }
 }
 
 function fillBorrowerFromSelect() {
@@ -335,7 +469,6 @@ async function submitBorrowRequest(event) {
   if (submitBtn && submitBtn.disabled) return;
   if (submitBtn) submitBtn.disabled = true;
 
-  const equipmentId = document.getElementById('borrow-equipment-id').value;
   const userId = document.getElementById('borrow-user-id').value;
 
   if (!userId) {
@@ -344,21 +477,83 @@ async function submitBorrowRequest(event) {
     return;
   }
 
+  // Collect all borrow items
+  const itemRows = document.querySelectorAll('.borrow-item-row');
+  const items = [];
+  const errors = [];
+
+  itemRows.forEach((row, index) => {
+    const rowNum = row.getAttribute('data-row-id');
+    const equipmentInput = document.getElementById(`borrow-equipment-${rowNum}`);
+    const quantityInput = document.getElementById(`borrow-quantity-${rowNum}`);
+    const conditionSelect = document.getElementById(`borrow-condition-${rowNum}`);
+
+    if (!equipmentInput || !equipmentInput.value) {
+      errors.push(`Item #${index + 1}: Please select an equipment.`);
+      return;
+    }
+
+    // Look up the equipment from allEquipment array using the hidden input value
+    const selectedItem = allEquipment.find(e => String(e._id) === equipmentInput.value);
+    if (!selectedItem) {
+      errors.push(`Item #${index + 1}: Selected equipment not found. Please select again.`);
+      return;
+    }
+
+    const available = selectedItem.available_quantity || 0;
+    const qty = parseInt(quantityInput.value) || 0;
+
+    if (qty < 1) {
+      errors.push(`Item #${index + 1}: Quantity must be at least 1.`);
+      return;
+    }
+
+    if (qty > available) {
+      errors.push(`Item #${index + 1}: Only ${available} item(s) available for "${selectedItem.name}".`);
+      return;
+    }
+
+    // Check for duplicate equipment selections
+    const existingItem = items.find(i => i.equipment_id === equipmentInput.value);
+    if (existingItem) {
+      errors.push(`Item #${index + 1}: "${selectedItem.name}" is already selected. Please combine the quantities.`);
+      return;
+    }
+
+    items.push({
+      equipment_id: equipmentInput.value,
+      equipment_name: selectedItem.name,
+      quantity: qty,
+      borrow_condition: conditionSelect ? conditionSelect.value : 'Good'
+    });
+  });
+
+  if (errors.length > 0) {
+    showToast(errors.join(' \n '), 'error');
+    if (submitBtn) submitBtn.disabled = false;
+    return;
+  }
+
+  if (items.length === 0) {
+    showToast('Please add at least one item to borrow.', 'error');
+    if (submitBtn) submitBtn.disabled = false;
+    return;
+  }
+
   const returnDateInput = document.getElementById('borrow-return-date').value;
 
   const borrowData = {
     user_id: userId,
-    equipment_id: equipmentId,
     borrower_name: document.getElementById('borrow-name').value,
     borrower_id_number: document.getElementById('borrow-idnumber').value,
-    equipment_name: document.getElementById('borrow-equipment-name').value,
-    quantity: parseInt(document.getElementById('borrow-quantity').value),
     purpose: document.getElementById('borrow-purpose').value,
     checkout_date: new Date().toISOString(),
     expected_return_date: new Date(returnDateInput + 'T00:00:00').toISOString(),
     notes: document.getElementById('borrow-notes').value,
-    status: 'Borrowed'
+    items: items
   };
+
+  console.log('Sending borrow request:', JSON.stringify(borrowData, null, 2));
 
   try {
     const res = await fetch(`${API_URL}/transactions`, {
@@ -366,19 +561,34 @@ async function submitBorrowRequest(event) {
       headers: getAuthHeaders(),
       body: JSON.stringify(borrowData)
     });
-    const data = await res.json();
+
+    console.log('Response status:', res.status, res.statusText);
+
+    let data;
+    try {
+      data = await res.json();
+    } catch (parseErr) {
+      console.error('Failed to parse response JSON:', parseErr);
+      const text = await res.text();
+      console.error('Raw response:', text);
+      showToast('Server returned an invalid response. Please restart the server and try again.', 'error');
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
+
+    console.log('Response data:', data);
+
     if (data.success) {
       const currentUser = JSON.parse(localStorage.getItem('currentUser'));
       lastReceiptData = {
-        transactionId: data.data?._id || 'N/A',
+        batchId: data.data?.batch_id || data.data?._id || 'N/A',
         borrowerName: borrowData.borrower_name,
         borrowerId: borrowData.borrower_id_number,
         userType: document.getElementById('borrow-type').value,
         department: document.getElementById('borrow-department').value,
         email: document.getElementById('borrow-email').value,
         contact: document.getElementById('borrow-contact').value,
-        equipmentName: borrowData.equipment_name,
-        quantity: borrowData.quantity,
+        items: items,
         purpose: borrowData.purpose,
         borrowDate: document.getElementById('borrow-date').value,
         returnDate: returnDateInput,
@@ -395,7 +605,7 @@ async function submitBorrowRequest(event) {
     if (submitBtn) submitBtn.disabled = false;
   } catch (err) {
     console.error('Submit borrow error:', err);
-    showToast('Error submitting request', 'error');
+    showToast('Error submitting request: ' + err.message, 'error');
     if (submitBtn) submitBtn.disabled = false;
   }
 }
@@ -403,15 +613,23 @@ async function submitBorrowRequest(event) {
 function showReceiptModal() {
   if (!lastReceiptData) return;
 
+  // Build items list HTML with condition
+  const itemsHtml = lastReceiptData.items.map(item => `
+    <div class="receipt-item">
+      <span><strong>${escapeHtml(item.equipment_name)}</strong> <span style="color:#718096;font-size:11px;">(${escapeHtml(item.borrow_condition)})</span></span>
+      <span>Qty: ${item.quantity}</span>
+    </div>
+  `).join('');
+
   const receiptHtml = `
     <div style="border:2px solid #1765df;padding:25px;border-radius:12px;background:#fff">
       <div style="text-align:center;border-bottom:2px solid #e5ebf3;padding-bottom:15px;margin-bottom:20px">
         <h2 style="margin:0;color:#1765df;font-size:20px">School Inventory System</h2>
         <p style="margin:5px 0 0;color:#718096;font-size:12px">Equipment Borrowing Receipt</p>
+        <p style="margin:3px 0 0;color:#718096;font-size:11px">Batch: ${escapeHtml(String(lastReceiptData.batchId).slice(-12).toUpperCase())}</p>
       </div>
 
       <div style="margin-bottom:15px">
-        <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Receipt No:</strong> ${escapeHtml(String(lastReceiptData.transactionId).slice(-8).toUpperCase())}</p>
         <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Date Issued:</strong> ${new Date().toLocaleString()}</p>
         <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Issued By:</strong> ${escapeHtml(lastReceiptData.operator)}</p>
       </div>
@@ -426,10 +644,11 @@ function showReceiptModal() {
       </div>
 
       <div style="background:#f5f8fc;padding:15px;border-radius:8px;margin-bottom:15px">
-        <h4 style="margin:0 0 10px;color:#1b3150;font-size:14px">Equipment Details</h4>
-        <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Equipment:</strong> ${escapeHtml(lastReceiptData.equipmentName)}</p>
-        <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Quantity:</strong> ${lastReceiptData.quantity}</p>
-        <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Purpose:</strong> ${escapeHtml(lastReceiptData.purpose)}</p>
+        <h4 style="margin:0 0 10px;color:#1b3150;font-size:14px">Equipment Borrowed (${lastReceiptData.items.length} item${lastReceiptData.items.length > 1 ? 's' : ''})</h4>
+        <div class="receipt-item-list">
+          ${itemsHtml}
+        </div>
+        <p style="margin:8px 0 0;font-size:12px;color:#40536d"><strong>Purpose:</strong> ${escapeHtml(lastReceiptData.purpose)}</p>
         <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Date Borrowed:</strong> ${escapeHtml(lastReceiptData.borrowDate)}</p>
         <p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Return Deadline:</strong> ${escapeHtml(lastReceiptData.returnDate)}</p>
         ${lastReceiptData.notes ? `<p style="margin:3px 0;font-size:12px;color:#40536d"><strong>Notes:</strong> ${escapeHtml(lastReceiptData.notes)}</p>` : ''}
@@ -456,6 +675,8 @@ function printReceipt() {
       <title>Borrowing Receipt</title>
       <style>
         body { font-family: Arial, sans-serif; padding: 20px; }
+        .receipt-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eef2f7; font-size: 12px; }
+        .receipt-item:last-child { border-bottom: none; }
         @media print { body { padding: 0; } }
       </style>
     </head>
